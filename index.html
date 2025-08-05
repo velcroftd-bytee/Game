@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Simple Chat & Friends Site</title>
+  <style>
+    body { font-family: sans-serif; background: #181c24; color: #eee; margin: 0; }
+    .container { max-width: 400px; margin: 40px auto; background: #222; border-radius: 8px; padding: 24px; box-shadow: 0 2px 10px #000a; }
+    h2, h3 { margin-top: 0; }
+    label { display: block; margin: 12px 0 4px; }
+    input[type="text"], input[type="password"] {
+      width: 100%; padding: 8px; border: none; border-radius: 4px; margin-bottom: 8px; background: #32394d; color: #fff;
+    }
+    button { padding: 8px 18px; background: #4caf50; color: #fff; border: none; border-radius: 4px; margin-right: 8px; cursor: pointer; margin-top: 4px;}
+    .error { color: #ff5555; margin: 8px 0; }
+    .hidden { display: none; }
+    #logout { background: #e53935; }
+    .friend-list, .request-list, .chat-list { margin: 12px 0; padding: 0; list-style: none; }
+    .friend-list li, .request-list li, .chat-list li { margin: 6px 0; }
+    .side-by-side { display: flex; gap: 6px; }
+    .chat-box { background: #181c24; border-radius: 6px; padding: 10px; margin-bottom: 8px; }
+    .chat-msg { margin: 2px 0; }
+    .you { color: #4caf50; }
+    .them { color: #00bcd4; }
+    #chat-area { max-height: 200px; overflow-y: auto; margin-bottom: 8px; background: #181c24; border-radius: 6px; padding: 10px;}
+    #main-title { text-align: center; }
+    .small-btn { padding: 2px 8px; font-size: 0.9em; }
+  </style>
+</head>
+<body>
+  <!-- Authentication -->
+  <div class="container" id="auth-container">
+    <h2 id="form-title">Login</h2>
+    <div id="form-error" class="error hidden"></div>
+    <form id="login-form">
+      <label for="login-username">Username</label>
+      <input type="text" id="login-username" autocomplete="username" required />
+      <label for="login-password">Password</label>
+      <input type="password" id="login-password" autocomplete="current-password" required />
+      <button type="submit">Login</button>
+      <button type="button" id="to-register">Register</button>
+    </form>
+    <form id="register-form" class="hidden">
+      <label for="register-username">Username</label>
+      <input type="text" id="register-username" autocomplete="username" required />
+      <label for="register-password">Password</label>
+      <input type="password" id="register-password" autocomplete="new-password" required />
+      <button type="submit">Register</button>
+      <button type="button" id="to-login">Back to Login</button>
+    </form>
+  </div>
+
+  <!-- Main App -->
+  <div class="container hidden" id="main-container">
+    <h2 id="main-title">Welcome, <span id="main-username"></span>!</h2>
+    <button id="logout">Logout</button>
+
+    <h3>Friends</h3>
+    <ul id="friend-list" class="friend-list"></ul>
+    <form id="add-friend-form" class="side-by-side">
+      <input type="text" id="add-friend-input" placeholder="Add friend by username" required />
+      <button type="submit" class="small-btn">Add</button>
+    </form>
+
+    <h4>Friend Requests</h4>
+    <ul id="request-list" class="request-list"></ul>
+
+    <h3>Chat</h3>
+    <div id="chat-section" class="hidden">
+      <div>Chat with: <span id="chat-with"></span></div>
+      <div id="chat-area"></div>
+      <form id="chat-form" class="side-by-side">
+        <input type="text" id="chat-input" placeholder="Type a message..." autocomplete="off" required />
+        <button type="submit" class="small-btn">Send</button>
+        <button type="button" id="close-chat" class="small-btn">Close</button>
+      </form>
+    </div>
+    <ul id="chat-list" class="chat-list"></ul>
+  </div>
+  <script>
+    // --- User data storage ---
+    function getUsers() {
+      return JSON.parse(localStorage.getItem('users2') || '{}');
+    }
+    function setUsers(users) {
+      localStorage.setItem('users2', JSON.stringify(users));
+    }
+    function saveCurrentUser(username) {
+      localStorage.setItem('currentUser2', username);
+    }
+    function getCurrentUser() {
+      return localStorage.getItem('currentUser2');
+    }
+    function logoutCurrentUser() {
+      localStorage.removeItem('currentUser2');
+    }
+
+    // --- Authentication ---
+    const authContainer = document.getElementById('auth-container');
+    const loginForm = document.getElementById('login-form');
+    const registerForm = document.getElementById('register-form');
+    const toRegisterBtn = document.getElementById('to-register');
+    const toLoginBtn = document.getElementById('to-login');
+    const formError = document.getElementById('form-error');
+    const formTitle = document.getElementById('form-title');
+
+    function showError(msg) {
+      formError.textContent = msg;
+      formError.classList.remove('hidden');
+    }
+    function hideError() {
+      formError.classList.add('hidden');
+    }
+
+    toRegisterBtn.onclick = () => {
+      loginForm.classList.add('hidden');
+      registerForm.classList.remove('hidden');
+      formTitle.textContent = "Register";
+      hideError();
+    };
+    toLoginBtn.onclick = () => {
+      registerForm.classList.add('hidden');
+      loginForm.classList.remove('hidden');
+      formTitle.textContent = "Login";
+      hideError();
+    };
+
+    loginForm.onsubmit = function(e) {
+      e.preventDefault();
+      hideError();
+      const users = getUsers();
+      const u = loginForm['login-username'].value.trim();
+      const p = loginForm['login-password'].value;
+      if (!users[u] || users[u].password !== p) {
+        showError("Invalid username or password.");
+        return;
+      }
+      saveCurrentUser(u);
+      showMain();
+    };
+
+    registerForm.onsubmit = function(e) {
+      e.preventDefault();
+      hideError();
+      const users = getUsers();
+      const u = registerForm['register-username'].value.trim();
+      const p = registerForm['register-password'].value;
+      if (!u.match(/^[a-zA-Z0-9_]{3,16}$/)) {
+        showError("Username: 3-16 letters/numbers/_");
+        return;
+      }
+      if (users[u]) {
+        showError("Username already exists.");
+        return;
+      }
+      if (p.length < 3) {
+        showError("Password too short.");
+        return;
+      }
+      users[u] = {
+        password: p,
+        friends: [],
+        friendRequests: [],
+        chats: {} // { friendUsername: [ {from, text, date} ] }
+      };
+      setUsers(users);
+      showError("Registered! Please login.");
+      toLoginBtn.click();
+    };
+
+    // --- Main App ---
+    const mainContainer = document.getElementById('main-container');
+    const logoutBtn = document.getElementById('logout');
+    const mainUsername = document.getElementById('main-username');
+    const friendList = document.getElementById('friend-list');
+    const addFriendForm = document.getElementById('add-friend-form');
+    const addFriendInput = document.getElementById('add-friend-input');
+    const requestList = document.getElementById('request-list');
+    const chatList = document.getElementById('chat-list');
+    const chatSection = document.getElementById('chat-section');
+    const chatWith = document.getElementById('chat-with');
+    const chatArea = document.getElementById('chat-area');
+    const chatInput = document.getElementById('chat-input');
+    const chatForm = document.getElementById('chat-form');
+    const closeChatBtn = document.getElementById('close-chat');
+
+    let currentChatFriend = null;
+
+    logoutBtn.onclick = function() {
+      logoutCurrentUser();
+      showAuth();
+    };
+
+    function showAuth() {
+      mainContainer.classList.add('hidden');
+      authContainer.classList.remove('hidden');
+      loginForm.classList.remove('hidden');
+      registerForm.classList.add('hidden');
+      formTitle.textContent = "Login";
+      loginForm.reset();
+      registerForm.reset();
+      hideError();
+    }
+
+    function showMain() {
+      authContainer.classList.add('hidden');
+      mainContainer.classList.remove('hidden');
+      updateMainUI();
+    }
+
+    function updateMainUI() {
+      const username = getCurrentUser();
+      if (!username) { showAuth(); return; }
+      mainUsername.textContent = username;
+      renderFriends();
+      renderFriendRequests();
+      renderChatList();
+      closeChat();
+      addFriendInput.value = "";
+    }
+
+    function renderFriends() {
+      const users = getUsers();
+      const cu = getCurrentUser();
+      friendList.innerHTML = "";
+      (users[cu].friends || []).forEach(f => {
+        let li = document.createElement('li');
+        li.innerHTML = `<span>${f}</span>
+          <button class="small-btn" onclick="window.openChat('${f}')">Chat</button>
+          <button class="small-btn" onclick="window.removeFriend('${f}')">Remove</button>`;
+        friendList.appendChild(li);
+      });
+    }
+
+    function renderFriendRequests() {
+      const users = getUsers();
+      const cu = getCurrentUser();
+      requestList.innerHTML = "";
+      // Only show requests sent TO the current user (correct logic)
+      (users[cu].friendRequests || []).forEach(f => {
+        let li = document.createElement('li');
+        li.innerHTML = `<span>${f}</span>
+          <button class="small-btn" onclick="window.acceptFriend('${f}')">Accept</button>
+          <button class="small-btn" onclick="window.rejectFriend('${f}')">Reject</button>`;
+        requestList.appendChild(li);
+      });
+    }
+
+    function renderChatList() {
+      const users = getUsers();
+      const cu = getCurrentUser();
+      chatList.innerHTML = "";
+      (users[cu].friends || []).forEach(f => {
+        let li = document.createElement('li');
+        li.innerHTML = `<span>${f}</span>
+          <button class="small-btn" onclick="window.openChat('${f}')">Open Chat</button>`;
+        chatList.appendChild(li);
+      });
+    }
+
+    // Friend actions
+    addFriendForm.onsubmit = function(e) {
+      e.preventDefault();
+      const toAdd = addFriendInput.value.trim();
+      const cu = getCurrentUser();
+      if (!toAdd) return;
+      const users = getUsers();
+      if (!users[toAdd]) {
+        alert("User not found.");
+        return;
+      }
+      if (toAdd === cu) {
+        alert("You can't add yourself.");
+        return;
+      }
+      if (users[cu].friends.includes(toAdd)) {
+        alert("Already friends.");
+        return;
+      }
+      // Check if you already have a request from them (then you should accept instead)
+      if (users[cu].friendRequests.includes(toAdd)) {
+        alert("You already have a friend request from this user. Accept it instead!");
+        return;
+      }
+      // Check if you already sent a request
+      if (users[toAdd].friendRequests.includes(cu)) {
+        alert("Friend request already sent.");
+        return;
+      }
+      // Add your username to the other person's friendRequests
+      users[toAdd].friendRequests.push(cu);
+      setUsers(users);
+      alert("Friend request sent!");
+      addFriendInput.value = "";
+      updateMainUI();
+    };
+
+    window.acceptFriend = function(f) {
+      const cu = getCurrentUser();
+      const users = getUsers();
+      // Remove from requests
+      users[cu].friendRequests = users[cu].friendRequests.filter(x => x !== f);
+      // Add to friends (both ways)
+      if (!users[cu].friends.includes(f)) users[cu].friends.push(f);
+      if (!users[f].friends.includes(cu)) users[f].friends.push(cu);
+      setUsers(users);
+      updateMainUI();
+    };
+
+    window.rejectFriend = function(f) {
+      const cu = getCurrentUser();
+      const users = getUsers();
+      users[cu].friendRequests = users[cu].friendRequests.filter(x => x !== f);
+      setUsers(users);
+      updateMainUI();
+    };
+
+    window.removeFriend = function(f) {
+      const cu = getCurrentUser();
+      const users = getUsers();
+      users[cu].friends = users[cu].friends.filter(x => x !== f);
+      users[f].friends = users[f].friends.filter(x => x !== cu);
+      // Also remove chat history
+      if (users[cu].chats) delete users[cu].chats[f];
+      if (users[f].chats) delete users[f].chats[cu];
+      setUsers(users);
+      updateMainUI();
+    };
+
+    // Chat
+    window.openChat = function(f) {
+      currentChatFriend = f;
+      chatSection.classList.remove('hidden');
+      chatWith.textContent = f;
+      renderChat();
+    };
+
+    function closeChat() {
+      currentChatFriend = null;
+      chatSection.classList.add('hidden');
+      chatInput.value = "";
+      chatArea.innerHTML = "";
+    }
+
+    closeChatBtn.onclick = closeChat;
+
+    function renderChat() {
+      if (!currentChatFriend) return;
+      const users = getUsers();
+      const cu = getCurrentUser();
+      const f = currentChatFriend;
+      chatArea.innerHTML = "";
+      const chat = (users[cu].chats && users[cu].chats[f]) || [];
+      chat.forEach(msg => {
+        let div = document.createElement('div');
+        div.className = 'chat-msg';
+        div.innerHTML = `<span class="${msg.from === cu ? 'you' : 'them'}">${msg.from === cu ? 'You' : f}:</span> ${msg.text}`;
+        chatArea.appendChild(div);
+      });
+      chatArea.scrollTop = chatArea.scrollHeight;
+    }
+
+    // --- FIXED: Chat message is shown for BOTH users now ---
+    chatForm.onsubmit = function(e) {
+      e.preventDefault();
+      if (!currentChatFriend) return;
+      const msg = chatInput.value.trim();
+      if (!msg) return;
+      const users = getUsers();
+      const cu = getCurrentUser();
+      const f = currentChatFriend;
+      if (!users[cu].chats) users[cu].chats = {};
+      if (!users[f].chats) users[f].chats = {};
+      if (!users[cu].chats[f]) users[cu].chats[f] = [];
+      if (!users[f].chats[cu]) users[f].chats[cu] = [];
+      const msgObj = {from: cu, text: msg, date: (new Date()).toISOString()};
+      users[cu].chats[f].push(msgObj);
+      users[f].chats[cu].push(msgObj); // <--- This line ensures BOTH see the message
+      setUsers(users);
+      chatInput.value = '';
+      renderChat();
+    };
+
+    // --- Global functions for event handlers ---
+    window.openChat = window.openChat;
+    window.removeFriend = window.removeFriend;
+    window.acceptFriend = window.acceptFriend;
+    window.rejectFriend = window.rejectFriend;
+
+    // --- On load ---
+    if (getCurrentUser()) showMain();
+    else showAuth();
+  </script>
+</body>
+</html>
